@@ -6,6 +6,8 @@
 #include <heltec-eink-modules.h>
 #include <time.h>
 #include <esp_wifi.h>
+#include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSansBold9pt7b.h>
 
 // ================= USER CONFIGURATION =================
 const char* WIFI_SSID     = "Connectforakiss";
@@ -14,9 +16,11 @@ const char* WIFI_PASSWORD = "12341234";
 // Laimer Platz Station ID & Coordinates (forecast_days=2 guarantees 24 full upcoming hours)
 // const char* MVG_URL = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=de:09162:1140&limit=30&transportTypes=UBAHN";
 // const char* MVG_URL = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=de:09162:1140&limit=10&transportTypes=UBAHN";
-//const char* MVG_URL = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=de:09162:280&limit=10&transportTypes=UBAHN";
+// const char* MVG_URL = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=de:09162:280&limit=10&transportTypes=UBAHN";
 const char* MVG_URL = "https://www.mvg.de/api/bgw-pt/v3/departures?globalId=de:09162:280&limit=100&transportTypes=UBAHN&label=U5";
-const char* WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=48.1354&longitude=11.5039&hourly=temperature_2m,weather_code&timezone=Europe%2FBerlin&forecast_days=2";
+const char* WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=48.1372&longitude=11.5761&hourly=temperature_2m,weather_code&timezone=Europe%2FBerlin&forecast_days=2"; //munich
+// const char* WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=36.8848&longitude=30.7040&hourly=temperature_2m,weather_code&timezone=Europe%2FBerlin&forecast_days=2"; //antalya
+
 // ======================================================
 
 EInkDisplay_VisionMasterE290 display;
@@ -293,9 +297,12 @@ void drawWeatherGrid() {
       display.drawLine(cellX - 2, 3, cellX - 2, 125, BLACK);
     }
 
+    // Ensure default bitmap font is active for the small hour indicator
+    display.setFont(NULL);
+    display.setTextSize(1);
+
     if (i == 0) {
       // First cell only: show current hour in top-left, icon below it
-      display.setTextSize(1);
       display.setCursor(cellX, cellY);
       if (forecast[i].hour < 10) display.print("0");
       display.print(forecast[i].hour);
@@ -306,35 +313,32 @@ void drawWeatherGrid() {
       display.drawBitmap(cellX + 1, cellY + 4, getWeatherBitmap(forecast[i].type), 10, 10, BLACK);
     }
 
-    // Compact Celsius temperature (size 1, vertically centered in 20px row)
+    // Medium 9pt Celsius temperature (~7x12px, right between size 1 and size 2)
     int tempVal = forecast[i].temp;
     bool isNeg = (tempVal < 0);
     int absTemp = abs(tempVal);
 
-    int numX = cellX + 15;
-    int tempY = cellY + 6;
+    int numX = cellX + 14;
+    int baseY = cellY + 14; // Baseline Y for 9pt FreeFont
 
     if (isNeg) {
-      // Narrow 4x1px minus bar aligned with middle of size-1 text
-      display.fillRect(cellX + 14, tempY + 3, 4, 1, BLACK);
+      // Narrow 5x2px minus bar aligned to the vertical center of 9pt digits
+      display.fillRect(cellX + 13, cellY + 8, 5, 2, BLACK);
       numX = cellX + 19;
     }
 
-    display.setTextSize(1);
-    display.setCursor(numX, tempY);
+    // Native bold font for today, regular 9pt font for tomorrow
+    display.setFont(forecast[i].isToday ? &FreeSansBold9pt7b : &FreeSans9pt7b);
+    display.setCursor(numX, baseY);
     display.print(absTemp);
 
-    // Small 2x2px degree circle
+    // Small 3x3px degree circle near the top-right of the last digit
     int degX = display.getCursorX() + 1;
-    display.drawRect(degX, tempY, 2, 2, BLACK);
-
-    // Bold weight (+1px horizontal double-strike) ONLY for today's entries
-    if (forecast[i].isToday) {
-      display.setCursor(numX + 1, tempY);
-      display.print(absTemp);
-      display.drawRect(degX + 1, tempY, 2, 2, BLACK);
-    }
+    display.drawRect(degX, cellY + 3, 3, 3, BLACK);
   }
+
+  // Reset to default font before leaving function so drawMetroPanel() isn't affected
+  display.setFont(NULL);
 }
 
 void drawUI() {
