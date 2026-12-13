@@ -89,45 +89,54 @@ void loop() {
   fetchWeather();
   drawUI();
 
-  // Wait 60 seconds before next refresh
-  delay(6000);
+  // Wait 30 seconds before next refresh
+  delay(3000);
 }
 
 void connectWiFi() {
-  WiFi.disconnect(true);
+  WiFi.disconnect(true, true);
   delay(200);
   WiFi.mode(WIFI_STA);
 
-  // Unlock European 2.4 GHz channels 1–13 (Germany)
+  // Print exact 802.11 disconnect reason if rejected
+  WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+    Serial.printf("\n[WiFi Disconnected] Reason: %d\n", info.wifi_sta_disconnected.reason);
+  }, WiFiEvent_t::ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
   wifi_country_t country = {
     .cc = "DE",
     .schan = 1,
     .nchan = 13,
     .policy = WIFI_COUNTRY_POLICY_MANUAL
   };
-  esp_wifi_set_country(&country); //
-
-  // Stabilize RF power on USB-C to prevent brownout resets during handshake
+  esp_wifi_set_country(&country);
+  WiFi.setMinSecurity(WIFI_AUTH_WPA2_PSK);
   WiFi.setTxPower(WIFI_POWER_15dBm);
 
-  Serial.println("Scanning 2.4 GHz networks...");
+  // Find the strongest BSSID for WIFI_SSID (avoids locking onto the -87 dBm node)
   int n = WiFi.scanNetworks();
-  if (n <= 0) {
-    Serial.println("  No 2.4 GHz networks found!");
-  } else {
-    for (int i = 0; i < n; ++i) {
-      Serial.printf("  %d: %s (Ch %d, %d dBm)\n",
-                    i + 1,
-                    WiFi.SSID(i).c_str(),
-                    WiFi.channel(i),
-                    WiFi.RSSI(i));
+  int bestIdx = -1;
+  int bestRSSI = -999;
+  for (int i = 0; i < n; ++i) {
+    if (WiFi.SSID(i) == WIFI_SSID && WiFi.RSSI(i) > bestRSSI) {
+      bestRSSI = WiFi.RSSI(i);
+      bestIdx = i;
     }
   }
-  WiFi.scanDelete(); // Free scan buffer RAM before connecting
 
   Serial.print("Connecting to: ");
   Serial.println(WIFI_SSID);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  if (bestIdx >= 0) {
+    Serial.printf("Locking onto strongest AP: %s (Ch %d, %d dBm)\n",
+                  WiFi.BSSIDstr(bestIdx).c_str(),
+                  WiFi.channel(bestIdx),
+                  bestRSSI);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD, WiFi.channel(bestIdx), WiFi.BSSID(bestIdx));
+  } else {
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
+  WiFi.scanDelete();
 
   int attempts = 0;
   while (WiFi.status() != WL_CONNECTED && attempts < 25) {
@@ -136,13 +145,8 @@ void connectWiFi() {
     attempts++;
   }
 
-  Serial.printf("\nFinal WiFi.status() = %d\n", WiFi.status());
   if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("Connected! IP: ");
-    Serial.println(WiFi.localIP());
-    Serial.printf("Channel: %d | Signal: %d dBm\n", WiFi.channel(), WiFi.RSSI());
-  } else {
-    Serial.println("Connection failed. Ensure Pixel Speed & Compatibility is set to '2.4 GHz' only.");
+    Serial.printf("\nConnected! IP: %s\n", WiFi.localIP().toString().c_str());
   }
 }
 
